@@ -160,12 +160,13 @@
       color: var(--muted);
       font-size: 0.8rem;
       margin-top: 4px;
+      line-height: 1.3;
     }
 
     .hourly-scroll {
       display: grid;
       grid-auto-flow: column;
-      grid-auto-columns: minmax(116px, 1fr);
+      grid-auto-columns: minmax(126px, 1fr);
       gap: 10px;
       overflow-x: auto;
       padding-bottom: 8px;
@@ -255,14 +256,21 @@
       padding: 14px 16px;
       margin-bottom: 12px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
       gap: 10px;
       font-size: 0.86rem;
     }
 
     .day-summary strong {
       display: block;
-      font-size: 1rem;
+      font-size: 0.98rem;
+      margin-top: 2px;
+    }
+
+    .day-summary small {
+      display: block;
+      color: var(--muted);
+      font-size: 0.76rem;
       margin-top: 2px;
     }
 
@@ -327,8 +335,9 @@
     <div class="section-title">Море (Кольский залив)</div>
     <section class="stats">
       <div class="stat stat-sea">
-        <div class="stat-label">Волнение моря</div>
-        <div class="stat-value" id="waveScale">-- баллов</div>
+        <div class="stat-label">Волнение моря (шкала 0–3)</div>
+        <div class="stat-value" id="waveScale">--</div>
+        <div class="stat-sub" id="waveDesc">Описание: —</div>
         <div class="stat-sub" id="waveHeight">Высота волны: -- м</div>
       </div>
       <div class="stat stat-sea">
@@ -338,7 +347,7 @@
       </div>
       <div class="stat">
         <div class="stat-label">Давление / Влажность</div>
-        <div class="stat-value" id="pressure">-- кПа / -- мм рт. ст.</div>
+        <div class="stat-value" id="pressure">-- гПа / -- мм рт. ст.</div>
         <div class="stat-sub" id="humidity">Влажность: --%</div>
       </div>
     </section>
@@ -433,6 +442,7 @@
       windSpeed: document.getElementById("windSpeed"),
       windGusts: document.getElementById("windGusts"),
       waveScale: document.getElementById("waveScale"),
+      waveDesc: document.getElementById("waveDesc"),
       waveHeight: document.getElementById("waveHeight"),
       seaTemp: document.getElementById("seaTemp"),
       pressure: document.getElementById("pressure"),
@@ -454,27 +464,48 @@
       return dirs[Math.round(deg / 45) % 8];
     }
 
-    function formatPressureKpaMmHg(hpa) {
+    function formatPressureHpaMmHg(hpa) {
       if (hpa == null || Number.isNaN(hpa)) return "—";
-      const kpa = (hpa * 0.1).toFixed(1);
+      const hpaRounded = Math.round(hpa);
       const mmHg = Math.round(hpa * 0.7500616827);
-      return `${kpa} кПа / ${mmHg} мм рт. ст.`;
+      return `${hpaRounded} гПа / ${mmHg} мм рт. ст.`;
     }
 
-    function waveHeightToScale(heightM) {
+    // 3-балльная шкала волнения моря (0..3)
+    function waveHeightToScale3(heightM) {
       if (heightM == null || Number.isNaN(heightM)) {
-        return { balls: "—", desc: "нет данных" };
+        return { score: null, balls: "—", shortDesc: "нет данных", fullDesc: "нет данных" };
       }
-      if (heightM < 0.05) return { balls: "0 баллов", desc: "зеркально гладко" };
-      if (heightM < 0.1)  return { balls: "1 балл", desc: "рябь" };
-      if (heightM < 0.5)  return { balls: "2 балла", desc: "слабое" };
-      if (heightM < 1.25) return { balls: "3 балла", desc: "умеренное" };
-      if (heightM < 2.5)  return { balls: "4 балла", desc: "значительное" };
-      if (heightM < 4.0)  return { balls: "5 баллов", desc: "сильное" };
-      if (heightM < 6.0)  return { balls: "6 баллов", desc: "очень сильное" };
-      if (heightM < 9.0)  return { balls: "7 баллов", desc: "большое" };
-      if (heightM < 14.0) return { balls: "8 баллов", desc: "очень большое" };
-      return { balls: "9 баллов", desc: "исключительное" };
+      if (heightM < 0.15) {
+        return {
+          score: 0,
+          balls: "0 баллов",
+          shortDesc: "штиль, видно течение моря",
+          fullDesc: "штиль, видно течение моря"
+        };
+      }
+      if (heightM < 0.75) {
+        return {
+          score: 1,
+          balls: "1 балл",
+          shortDesc: "лёгкое волнение, без барашков",
+          fullDesc: "лёгкое волнение, барашек на волнах нет"
+        };
+      }
+      if (heightM < 1.8) {
+        return {
+          score: 2,
+          balls: "2 балла",
+          shortDesc: "умеренное, видны барашки",
+          fullDesc: "умеренное волнение, видно барашки на волнах"
+        };
+      }
+      return {
+        score: 3,
+        balls: "3 балла",
+        shortDesc: "сильное, ветер сбивает брызги",
+        fullDesc: "сильное волнение, с барашек на волнах ветер сбивает брызги"
+      };
     }
 
     function formatSignedTemp(value) {
@@ -544,12 +575,12 @@
 
     function renderHourCards(container, rows) {
       container.innerHTML = rows.map(r => {
-        const waveInfo = waveHeightToScale(r.wave);
+        const waveInfo = waveHeightToScale3(r.wave);
         const seaTempText = r.seaTemp != null && !Number.isNaN(r.seaTemp)
           ? `Море: ${r.seaTemp > 0 ? "+" : ""}${r.seaTemp.toFixed(1)}°C`
           : "Море: —";
         const pressText = r.pressure != null && !Number.isNaN(r.pressure)
-          ? `P: ${(r.pressure * 0.1).toFixed(1)} кПа / ${Math.round(r.pressure * 0.7500616827)} мм`
+          ? `P: ${Math.round(r.pressure)} гПа / ${Math.round(r.pressure * 0.7500616827)} мм`
           : "P: —";
         return `
           <div class="hour-card">
@@ -559,7 +590,7 @@
             <div class="hour-info">${r.dir} (${r.deg}°)</div>
             <div class="hour-info">${r.speed} / пор. ${r.gusts} м/с</div>
             <div class="hour-info">${pressText}</div>
-            <div class="hour-sea">${waveInfo.balls}<br>${seaTempText}</div>
+            <div class="hour-sea">${waveInfo.balls} (${waveInfo.shortDesc})<br>${seaTempText}</div>
           </div>
         `;
       }).join("");
@@ -610,7 +641,7 @@
 
       el.dayTabs.innerHTML = indices.map((dayIdx, tabPos) => {
         const waveMax = marine?.daily?.wave_height_max?.[dayIdx];
-        const waveScale = waveHeightToScale(waveMax);
+        const waveScale = waveHeightToScale3(waveMax);
         const activeClass = tabPos === selectedDayIndex ? "active" : "";
         return `
           <button type="button" class="tab-btn ${activeClass}" data-tab-pos="${tabPos}">
@@ -632,7 +663,7 @@
       const dateStr = d.time[activeDayIdx];
       const degDom = Math.round(d.wind_direction_10m_dominant?.[activeDayIdx] ?? 0);
       const waveMax = marine?.daily?.wave_height_max?.[activeDayIdx];
-      const waveScale = waveHeightToScale(waveMax);
+      const waveScale = waveHeightToScale3(waveMax);
 
       const h = weather.hourly;
       const seaMap = buildMarineHourMap(marine?.hourly);
@@ -679,7 +710,8 @@
         </div>
         <div>
           <span class="stat-label">Давление (ср.) / Волна</span>
-          <strong>${formatPressureKpaMmHg(avgPressure)} · ${waveScale.balls}${waveMax != null ? ` (${waveMax.toFixed(2)} м)` : ""}</strong>
+          <strong>${formatPressureHpaMmHg(avgPressure)}</strong>
+          <small>${waveScale.balls}${waveMax != null ? ` (${waveMax.toFixed(2)} м)` : ""} — ${waveScale.shortDesc}</small>
         </div>
       `;
 
@@ -710,7 +742,7 @@
           el.windSpeed.textContent = `${cur.wind_speed_10m.toFixed(1)} м/с`;
           el.windGusts.textContent = `${cur.wind_gusts_10m.toFixed(1)} м/с`;
 
-          el.pressure.textContent = formatPressureKpaMmHg(cur.pressure_msl);
+          el.pressure.textContent = formatPressureHpaMmHg(cur.pressure_msl);
           el.humidity.textContent = `Влажность: ${Math.round(cur.relative_humidity_2m)}%`;
         } else {
           warnings.push("Не удалось загрузить погодные данные (воздух и ветер).");
@@ -722,11 +754,12 @@
           const mc = cachedMarine.current || {};
 
           const waveH = mc.wave_height;
-          const scale = waveHeightToScale(waveH);
+          const scale = waveHeightToScale3(waveH);
           el.waveScale.textContent = scale.balls;
+          el.waveDesc.textContent = scale.fullDesc;
           el.waveHeight.textContent =
             waveH != null
-              ? `Высота волны: ${waveH.toFixed(2)} м (${scale.desc})`
+              ? `Высота волны: ${waveH.toFixed(2)} м`
               : "Высота волны: нет данных";
 
           const seaT = mc.sea_surface_temperature;
@@ -740,6 +773,7 @@
         } else {
           cachedMarine = null;
           el.waveScale.textContent = "—";
+          el.waveDesc.textContent = "Описание: —";
           el.waveHeight.textContent = "Высота волны: недоступно";
           el.seaTemp.textContent = "—";
           el.seaSourceInfo.textContent = "Источник: Open-Meteo (Weather + Marine API)";
