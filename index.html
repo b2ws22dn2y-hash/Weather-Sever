@@ -338,7 +338,7 @@
       </div>
       <div class="stat">
         <div class="stat-label">Давление / Влажность</div>
-        <div class="stat-value" id="pressure">-- гПа</div>
+        <div class="stat-value" id="pressure">-- кПа / -- мм рт. ст.</div>
         <div class="stat-sub" id="humidity">Влажность: --%</div>
       </div>
     </section>
@@ -353,7 +353,7 @@
 
     <div class="footer">
       <span>Североморск: 69.0689° N, 33.4167° E</span>
-      <span>Источник: Open-Meteo (Weather + Marine API)</span>
+      <span id="seaSourceInfo">Источник: Open-Meteo (Weather + Marine API)</span>
     </div>
   </main>
 
@@ -361,25 +361,33 @@
     const LAT = 69.0689;
     const LON = 33.4167;
 
-    // Ближайшая морская ячейка в Кольском заливе / на выходе в Баренцево море
-    const SEA_LAT = 69.10;
-    const SEA_LON = 33.43;
+    // Резервный список морских точек для Кольского залива и выхода в Баренцево море
+    const SEA_POINTS = [
+      { name: "Рейд Североморска", lat: 69.10, lon: 33.43 },
+      { name: "Северный плёс залива", lat: 69.18, lon: 33.48 },
+      { name: "Выход из залива (юг)", lat: 69.26, lon: 33.54 },
+      { name: "Выход из залива (север)", lat: 69.36, lon: 33.65 },
+      { name: "Прибрежный шельф", lat: 69.50, lon: 33.80 }
+    ];
 
     const WEATHER_URL =
       `https://api.open-meteo.com/v1/forecast` +
       `?latitude=${LAT}&longitude=${LON}` +
       `&current=temperature_2m,apparent_temperature,relative_humidity_2m,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,weather_code` +
-      `&hourly=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m` +
+      `&hourly=temperature_2m,pressure_msl,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m` +
       `&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant` +
       `&wind_speed_unit=ms&timezone=Europe%2FMoscow&forecast_days=7`;
 
-    const MARINE_URL =
-      `https://marine-api.open-meteo.com/v1/marine` +
-      `?latitude=${SEA_LAT}&longitude=${SEA_LON}` +
-      `&current=wave_height,sea_surface_temperature` +
-      `&hourly=wave_height,sea_surface_temperature` +
-      `&daily=wave_height_max` +
-      `&timezone=Europe%2FMoscow&forecast_days=7`;
+    function buildMarineUrl(point) {
+      return (
+        `https://marine-api.open-meteo.com/v1/marine` +
+        `?latitude=${point.lat}&longitude=${point.lon}` +
+        `&current=wave_height,sea_surface_temperature` +
+        `&hourly=wave_height,sea_surface_temperature` +
+        `&daily=wave_height_max` +
+        `&timezone=Europe%2FMoscow&forecast_days=7`
+      );
+    }
 
     const WMO_CODES = {
       0: "Ясно",
@@ -432,17 +440,25 @@
       hourly24Grid: document.getElementById("hourly24Grid"),
       dayTabs: document.getElementById("dayTabs"),
       daySummary: document.getElementById("daySummary"),
-      dayHourlyGrid: document.getElementById("dayHourlyGrid")
+      dayHourlyGrid: document.getElementById("dayHourlyGrid"),
+      seaSourceInfo: document.getElementById("seaSourceInfo")
     };
 
     let timerId = null;
     let cachedWeather = null;
     let cachedMarine = null;
-    let selectedDayIndex = 0; // 0..4 (следующие 5 суток после сегодняшнего дня)
+    let selectedDayIndex = 0;
 
     function windDirectionRu(deg) {
       const dirs = ["С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"];
       return dirs[Math.round(deg / 45) % 8];
+    }
+
+    function formatPressureKpaMmHg(hpa) {
+      if (hpa == null || Number.isNaN(hpa)) return "—";
+      const kpa = (hpa * 0.1).toFixed(1);
+      const mmHg = Math.round(hpa * 0.7500616827);
+      return `${kpa} кПа / ${mmHg} мм рт. ст.`;
     }
 
     function waveHeightToScale(heightM) {
@@ -486,6 +502,34 @@
       el.errorBox.textContent = "";
     }
 
+    function hasValidMarineData(data) {
+      if (!data) return false;
+      const cur = data.current || {};
+      const hasCurrent = cur.wave_height != null || cur.sea_surface_temperature != null;
+      const hourlyWaves = data.hourly?.wave_height || [];
+      const hourlyTemps = data.hourly?.sea_surface_temperature || [];
+      const hasHourly =
+        hourlyWaves.some(v => v != null && !Number.isNaN(v)) ||
+        hourlyTemps.some(v => v != null && !Number.isNaN(v));
+      return hasCurrent || hasHourly;
+    }
+
+    async function fetchMarineWithFallback() {
+      for (const point of SEA_POINTS) {
+        try {
+          const res = await fetch(buildMarineUrl(point), { cache: "no-store" });
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (hasValidMarineData(data)) {
+            return { ok: true, point, data };
+          }
+        } catch (_) {
+          // Пробуем следующую резервную точку
+        }
+      }
+      return { ok: false, point: null, data: null };
+    }
+
     function buildMarineHourMap(marineHourly) {
       const map = new Map();
       if (!marineHourly || !marineHourly.time) return map;
@@ -504,6 +548,9 @@
         const seaTempText = r.seaTemp != null && !Number.isNaN(r.seaTemp)
           ? `Море: ${r.seaTemp > 0 ? "+" : ""}${r.seaTemp.toFixed(1)}°C`
           : "Море: —";
+        const pressText = r.pressure != null && !Number.isNaN(r.pressure)
+          ? `P: ${(r.pressure * 0.1).toFixed(1)} кПа / ${Math.round(r.pressure * 0.7500616827)} мм`
+          : "P: —";
         return `
           <div class="hour-card">
             <div class="hour-time">${r.time}</div>
@@ -511,6 +558,7 @@
             <div class="hour-info">${r.phenomena}</div>
             <div class="hour-info">${r.dir} (${r.deg}°)</div>
             <div class="hour-info">${r.speed} / пор. ${r.gusts} м/с</div>
+            <div class="hour-info">${pressText}</div>
             <div class="hour-sea">${waveInfo.balls}<br>${seaTempText}</div>
           </div>
         `;
@@ -532,6 +580,7 @@
           rows.push({
             time: `${h.time[i].slice(8, 10)}.${h.time[i].slice(5, 7)} ${h.time[i].slice(11, 16)}`,
             temp: formatSignedTemp(h.temperature_2m[i]),
+            pressure: h.pressure_msl?.[i],
             phenomena: WMO_CODES[h.weather_code[i]] ?? `Код ${h.weather_code[i]}`,
             dir: windDirectionRu(deg),
             deg,
@@ -551,7 +600,6 @@
       const d = weather?.daily;
       if (!d?.time) return;
 
-      // Берём следующие 5 суток (индексы 1..5, если текущий день — 0)
       const startIdx = d.time.length >= 6 ? 1 : 0;
       const indices = [];
       for (let i = startIdx; i < Math.min(startIdx + 5, d.time.length); i++) {
@@ -586,6 +634,36 @@
       const waveMax = marine?.daily?.wave_height_max?.[activeDayIdx];
       const waveScale = waveHeightToScale(waveMax);
 
+      const h = weather.hourly;
+      const seaMap = buildMarineHourMap(marine?.hourly);
+      const dayRows = [];
+      const dayPressures = [];
+
+      for (let i = 0; i < h.time.length; i++) {
+        if (h.time[i].startsWith(dateStr)) {
+          const deg = Math.round(h.wind_direction_10m[i]);
+          const m = seaMap.get(h.time[i]) || {};
+          const p = h.pressure_msl?.[i];
+          if (p != null && !Number.isNaN(p)) dayPressures.push(p);
+          dayRows.push({
+            time: h.time[i].slice(11, 16),
+            temp: formatSignedTemp(h.temperature_2m[i]),
+            pressure: p,
+            phenomena: WMO_CODES[h.weather_code[i]] ?? `Код ${h.weather_code[i]}`,
+            dir: windDirectionRu(deg),
+            deg,
+            speed: h.wind_speed_10m[i].toFixed(1),
+            gusts: h.wind_gusts_10m[i].toFixed(1),
+            wave: m.wave,
+            seaTemp: m.seaTemp
+          });
+        }
+      }
+
+      const avgPressure = dayPressures.length
+        ? dayPressures.reduce((acc, v) => acc + v, 0) / dayPressures.length
+        : null;
+
       el.daySummary.innerHTML = `
         <div>
           <span class="stat-label">Явления</span>
@@ -600,32 +678,10 @@
           <strong>${windDirectionRu(degDom)} (${degDom}°) · ${d.wind_speed_10m_max[activeDayIdx].toFixed(1)} / ${d.wind_gusts_10m_max[activeDayIdx].toFixed(1)} м/с</strong>
         </div>
         <div>
-          <span class="stat-label">Волнение моря</span>
-          <strong>${waveScale.balls}${waveMax != null ? ` (${waveMax.toFixed(2)} м)` : ""}</strong>
+          <span class="stat-label">Давление (ср.) / Волна</span>
+          <strong>${formatPressureKpaMmHg(avgPressure)} · ${waveScale.balls}${waveMax != null ? ` (${waveMax.toFixed(2)} м)` : ""}</strong>
         </div>
       `;
-
-      const h = weather.hourly;
-      const seaMap = buildMarineHourMap(marine?.hourly);
-      const dayRows = [];
-
-      for (let i = 0; i < h.time.length; i++) {
-        if (h.time[i].startsWith(dateStr)) {
-          const deg = Math.round(h.wind_direction_10m[i]);
-          const m = seaMap.get(h.time[i]) || {};
-          dayRows.push({
-            time: h.time[i].slice(11, 16),
-            temp: formatSignedTemp(h.temperature_2m[i]),
-            phenomena: WMO_CODES[h.weather_code[i]] ?? `Код ${h.weather_code[i]}`,
-            dir: windDirectionRu(deg),
-            deg,
-            speed: h.wind_speed_10m[i].toFixed(1),
-            gusts: h.wind_gusts_10m[i].toFixed(1),
-            wave: m.wave,
-            seaTemp: m.seaTemp
-          });
-        }
-      }
 
       renderHourCards(el.dayHourlyGrid, dayRows);
     }
@@ -635,9 +691,9 @@
       const warnings = [];
 
       try {
-        const [weatherRes, marineRes] = await Promise.allSettled([
+        const [weatherRes, marineResult] = await Promise.allSettled([
           fetch(WEATHER_URL, { cache: "no-store" }),
-          fetch(MARINE_URL, { cache: "no-store" })
+          fetchMarineWithFallback()
         ]);
 
         if (weatherRes.status === "fulfilled" && weatherRes.value.ok) {
@@ -654,14 +710,15 @@
           el.windSpeed.textContent = `${cur.wind_speed_10m.toFixed(1)} м/с`;
           el.windGusts.textContent = `${cur.wind_gusts_10m.toFixed(1)} м/с`;
 
-          el.pressure.textContent = `${Math.round(cur.pressure_msl)} гПа`;
+          el.pressure.textContent = formatPressureKpaMmHg(cur.pressure_msl);
           el.humidity.textContent = `Влажность: ${Math.round(cur.relative_humidity_2m)}%`;
         } else {
           warnings.push("Не удалось загрузить погодные данные (воздух и ветер).");
         }
 
-        if (marineRes.status === "fulfilled" && marineRes.value.ok) {
-          cachedMarine = await marineRes.value.json();
+        const marinePayload = marineResult.status === "fulfilled" ? marineResult.value : null;
+        if (marinePayload && marinePayload.ok) {
+          cachedMarine = marinePayload.data;
           const mc = cachedMarine.current || {};
 
           const waveH = mc.wave_height;
@@ -677,11 +734,16 @@
             seaT != null
               ? `${seaT > 0 ? "+" : ""}${seaT.toFixed(1)}°C`
               : "—";
+
+          el.seaSourceInfo.textContent =
+            `Море: ${marinePayload.point.name} (${marinePayload.point.lat}, ${marinePayload.point.lon})`;
         } else {
+          cachedMarine = null;
           el.waveScale.textContent = "—";
           el.waveHeight.textContent = "Высота волны: недоступно";
           el.seaTemp.textContent = "—";
-          warnings.push("Морские данные (волна / температура моря) временно недоступны.");
+          el.seaSourceInfo.textContent = "Источник: Open-Meteo (Weather + Marine API)";
+          warnings.push("Морские данные не найдены ни по одной точке из SEA_POINTS.");
         }
 
         if (cachedWeather) {
