@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Погода и море — Североморск</title>
+  <style>
+    :root {
+      --bg: #0b1320;
+      --card: #132033;
+      --card-soft: #1b2c46;
+      --text: #eef4fb;
+      --muted: #9ab0c9;
+      --accent: #55b4ff;
+      --sea: #35d0c4;
+      --border: rgba(255, 255, 255, 0.09);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #172b48 0%, var(--bg) 65%);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 780px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.38);
+    }
+
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      font-weight: 700;
+    }
+
+    .meta {
+      color: var(--muted);
+      font-size: 0.86rem;
+      margin-top: 4px;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    select, button {
+      background: var(--card-soft);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 13px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    button:hover, select:hover {
+      border-color: var(--accent);
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+
+    .error {
+      color: #ff9c9c;
+      background: rgba(255, 90, 90, 0.12);
+      border: 1px solid rgba(255, 90, 90, 0.35);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      display: none;
+      font-size: 0.9rem;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 20px;
+      align-items: center;
+      background: var(--card-soft);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+
+    .temp {
+      font-size: 3.3rem;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .condition {
+      font-size: 1.18rem;
+      font-weight: 650;
+      margin-bottom: 6px;
+    }
+
+    .section-title {
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 18px 0 10px;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+    }
+
+    .stat {
+      background: var(--card-soft);
+      border-radius: 14px;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+    }
+
+    .stat-sea {
+      border-color: rgba(53, 208, 196, 0.25);
+    }
+
+    .stat-label {
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .stat-value {
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin-top: 6px;
+    }
+
+    .stat-sub {
+      color: var(--muted);
+      font-size: 0.82rem;
+      margin-top: 4px;
+    }
+
+    .hourly {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
+      gap: 10px;
+    }
+
+    .hour-card {
+      background: var(--card-soft);
+      border-radius: 12px;
+      padding: 10px;
+      text-align: center;
+      font-size: 0.84rem;
+      border: 1px solid var(--border);
+    }
+
+    .hour-time { color: var(--muted); margin-bottom: 4px; }
+    .hour-temp { font-weight: 700; font-size: 1.05rem; }
+    .hour-info { color: var(--muted); font-size: 0.77rem; margin-top: 4px; line-height: 1.3; }
+
+    .footer {
+      margin-top: 20px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="header">
+      <div>
+        <h1>Североморск — погода и море</h1>
+        <div class="meta" id="updatedAt">Загрузка данных…</div>
+      </div>
+      <div class="controls">
+        <select id="intervalSelect" title="Интервал автообновления">
+          <option value="300000">Каждые 5 мин</option>
+          <option value="900000" selected>Каждые 15 мин</option>
+          <option value="1800000">Каждые 30 мин</option>
+          <option value="3600000">Каждый час</option>
+        </select>
+        <button id="refreshBtn" type="button">Обновить</button>
+      </div>
+    </div>
+
+    <div class="error" id="errorBox"></div>
+
+    <section class="hero">
+      <div class="temp" id="airTemp">--°</div>
+      <div>
+        <div class="condition" id="phenomena">Ожидание ответа API</div>
+        <div class="meta" id="feelsLike">Ощущается как: --°</div>
+      </div>
+    </section>
+
+    <div class="section-title">Ветер</div>
+    <section class="stats">
+      <div class="stat">
+        <div class="stat-label">Направление</div>
+        <div class="stat-value" id="windDir">--</div>
+        <div class="stat-sub" id="windDeg">--°</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Фактическая скорость</div>
+        <div class="stat-value" id="windSpeed">-- м/с</div>
+        <div class="stat-sub" id="windSpeedHint">На высоте 10 м</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Порывы ветра</div>
+        <div class="stat-value" id="windGusts">-- м/с</div>
+        <div class="stat-sub">Максимальный порыв</div>
+      </div>
+    </section>
+
+    <div class="section-title">Море (Кольский залив)</div>
+    <section class="stats">
+      <div class="stat stat-sea">
+        <div class="stat-label">Волнение моря</div>
+        <div class="stat-value" id="waveScale">-- баллов</div>
+        <div class="stat-sub" id="waveHeight">Высота волны: -- м</div>
+      </div>
+      <div class="stat stat-sea">
+        <div class="stat-label">Температура моря</div>
+        <div class="stat-value" id="seaTemp">--°C</div>
+        <div class="stat-sub">Поверхность воды</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Давление / Влажность</div>
+        <div class="stat-value" id="pressure">-- гПа</div>
+        <div class="stat-sub" id="humidity">Влажность: --%</div>
+      </div>
+    </section>
+
+    <div class="section-title">Почасовой прогноз (ближайшие 8 часов)</div>
+    <section class="hourly" id="hourlyGrid"></section>
+
+    <div class="footer">
+      <span>Североморск: 69.0689° N, 33.4167° E</span>
+      <span>Источник: Open-Meteo (Weather + Marine API)</span>
+    </div>
+  </main>
+
+  <script>
+    // Координаты города Североморск
+    const LAT = 69.0689;
+    const LON = 33.4167;
+
+    // Ближайшая открытая морская точка в Кольском заливе / на выходе в Баренцево море
+    // (для корректного ответа Open-Meteo Marine API)
+    const SEA_LAT = 69.10;
+    const SEA_LON = 33.43;
+
+    const WEATHER_URL =
+      `https://api.open-meteo.com/v1/forecast` +
+      `?latitude=${LAT}&longitude=${LON}` +
+      `&current=temperature_2m,apparent_temperature,relative_humidity_2m,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,weather_code` +
+      `&hourly=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m` +
+      `&wind_speed_unit=ms&timezone=Europe%2FMoscow&forecast_days=2`;
+
+    const MARINE_URL =
+      `https://marine-api.open-meteo.com/v1/marine` +
+      `?latitude=${SEA_LAT}&longitude=${SEA_LON}` +
+      `&current=wave_height,sea_surface_temperature` +
+      `&timezone=Europe%2FMoscow`;
+
+    const WMO_CODES = {
+      0: "Ясно",
+      1: "Преимущественно ясно",
+      2: "Переменная облачность",
+      3: "Пасмурно",
+      45: "Туман",
+      48: "Изморозь, туман",
+      51: "Лёгкая морось",
+      53: "Морось",
+      55: "Сильная морось",
+      56: "Замерзающая морось",
+      57: "Сильная замерзающая морось",
+      61: "Небольшой дождь",
+      63: "Дождь",
+      65: "Сильный дождь",
+      66: "Замерзающий дождь",
+      67: "Сильный замерзающий дождь",
+      71: "Небольшой снег",
+      73: "Снег",
+      75: "Сильный снег",
+      77: "Снежная крупа",
+      80: "Кратковременный дождь",
+      81: "Ливень",
+      82: "Сильный ливень",
+      85: "Небольшой снегопад",
+      86: "Сильный снегопад",
+      95: "Гроза",
+      96: "Гроза с небольшим градом",
+      99: "Гроза с градом"
+    };
+
+    const el = {
+      updatedAt: document.getElementById("updatedAt"),
+      intervalSelect: document.getElementById("intervalSelect"),
+      refreshBtn: document.getElementById("refreshBtn"),
+      errorBox: document.getElementById("errorBox"),
+      airTemp: document.getElementById("airTemp"),
+      phenomena: document.getElementById("phenomena"),
+      feelsLike: document.getElementById("feelsLike"),
+      windDir: document.getElementById("windDir"),
+      windDeg: document.getElementById("windDeg"),
+      windSpeed: document.getElementById("windSpeed"),
+      windGusts: document.getElementById("windGusts"),
+      waveScale: document.getElementById("waveScale"),
+      waveHeight: document.getElementById("waveHeight"),
+      seaTemp: document.getElementById("seaTemp"),
+      pressure: document.getElementById("pressure"),
+      humidity: document.getElementById("humidity"),
+      hourlyGrid: document.getElementById("hourlyGrid")
+    };
+
+    let timerId = null;
+
+    function windDirectionRu(deg) {
+      const dirs = ["С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"];
+      return dirs[Math.round(deg / 45) % 8];
+    }
+
+    // Перевод высоты волны (м) в баллы волнения моря (шкала Дугласа / стандартная морская шкала 0–9)
+    function waveHeightToScale(heightM) {
+      if (heightM == null || Number.isNaN(heightM)) {
+        return { balls: "—", desc: "нет данных" };
+      }
+      if (heightM < 0.05) return { balls: "0 баллов", desc: "зеркально гладко" };
+      if (heightM < 0.1)  return { balls: "1 балл", desc: "рябь" };
+      if (heightM < 0.5)  return { balls: "2 балла", desc: "слабое" };
+      if (heightM < 1.25) return { balls: "3 балла", desc: "умеренное" };
+      if (heightM < 2.5)  return { balls: "4 балла", desc: "значительное" };
+      if (heightM < 4.0)  return { balls: "5 баллов", desc: "сильное" };
+      if (heightM < 6.0)  return { balls: "6 баллов", desc: "очень сильное" };
+      if (heightM < 9.0)  return { balls: "7 баллов", desc: "большое" };
+      if (heightM < 14.0) return { balls: "8 баллов", desc: "очень большое" };
+      return { balls: "9 баллов", desc: "исключительное" };
+    }
+
+    function formatSignedTemp(value) {
+      const n = Math.round(value);
+      return `${n > 0 ? "+" : ""}${n}°`;
+    }
+
+    function showError(msg) {
+      el.errorBox.textContent = msg;
+      el.errorBox.style.display = "block";
+    }
+
+    function clearError() {
+      el.errorBox.style.display = "none";
+      el.errorBox.textContent = "";
+    }
+
+    function renderHourly(hourly) {
+      const now = Date.now();
+      const items = [];
+
+      for (let i = 0; i < hourly.time.length; i++) {
+        const ts = Date.parse(hourly.time[i]);
+        if (ts >= now - 30 * 60 * 1000) {
+          const deg = Math.round(hourly.wind_direction_10m[i]);
+          items.push({
+            time: hourly.time[i].slice(11, 16),
+            temp: formatSignedTemp(hourly.temperature_2m[i]),
+            phenomena: WMO_CODES[hourly.weather_code[i]] ?? `Код ${hourly.weather_code[i]}`,
+            dir: windDirectionRu(deg),
+            deg,
+            speed: hourly.wind_speed_10m[i].toFixed(1),
+            gusts: hourly.wind_gusts_10m[i].toFixed(1)
+          });
+        }
+        if (items.length >= 8) break;
+      }
+
+      el.hourlyGrid.innerHTML = items.map(item => `
+        <div class="hour-card">
+          <div class="hour-time">${item.time}</div>
+          <div class="hour-temp">${item.temp}</div>
+          <div class="hour-info">${item.phenomena}</div>
+          <div class="hour-info">${item.dir} (${item.deg}°)</div>
+          <div class="hour-info">${item.speed} / пор. ${item.gusts} м/с</div>
+        </div>
+      `).join("");
+    }
+
+    async function fetchAll() {
+      el.refreshBtn.disabled = true;
+      const warnings = [];
+
+      try {
+        const [weatherRes, marineRes] = await Promise.allSettled([
+          fetch(WEATHER_URL, { cache: "no-store" }),
+          fetch(MARINE_URL, { cache: "no-store" })
+        ]);
+
+        if (weatherRes.status === "fulfilled" && weatherRes.value.ok) {
+          const w = await weatherRes.value.json();
+          const cur = w.current;
+          const deg = Math.round(cur.wind_direction_10m);
+
+          el.airTemp.textContent = formatSignedTemp(cur.temperature_2m);
+          el.phenomena.textContent = WMO_CODES[cur.weather_code] ?? `Код явления ${cur.weather_code}`;
+          el.feelsLike.textContent = `Ощущается как: ${formatSignedTemp(cur.apparent_temperature)}`;
+
+          el.windDir.textContent = windDirectionRu(deg);
+          el.windDeg.textContent = `${deg}°`;
+          el.windSpeed.textContent = `${cur.wind_speed_10m.toFixed(1)} м/с`;
+          el.windGusts.textContent = `${cur.wind_gusts_10m.toFixed(1)} м/с`;
+
+          el.pressure.textContent = `${Math.round(cur.pressure_msl)} гПа`;
+          el.humidity.textContent = `Влажность: ${Math.round(cur.relative_humidity_2m)}%`;
+
+          renderHourly(w.hourly);
+        } else {
+          warnings.push("Не удалось загрузить погодные данные (воздух и ветер).");
+        }
+
+        if (marineRes.status === "fulfilled" && marineRes.value.ok) {
+          const m = await marineRes.value.json();
+          const mc = m.current || {};
+
+          const waveH = mc.wave_height;
+          const scale = waveHeightToScale(waveH);
+          el.waveScale.textContent = scale.balls;
+          el.waveHeight.textContent =
+            waveH != null
+              ? `Высота волны: ${waveH.toFixed(2)} м (${scale.desc})`
+              : "Высота волны: нет данных";
+
+          const seaT = mc.sea_surface_temperature;
+          el.seaTemp.textContent =
+            seaT != null
+              ? `${seaT > 0 ? "+" : ""}${seaT.toFixed(1)}°C`
+              : "—";
+        } else {
+          el.waveScale.textContent = "—";
+          el.waveHeight.textContent = "Высота волны: недоступно";
+          el.seaTemp.textContent = "—";
+          warnings.push("Морские данные (волна / температура моря) временно недоступны.");
+        }
+
+        if (warnings.length > 0) {
+          showError(warnings.join(" "));
+        } else {
+          clearError();
+        }
+
+        const nowStr = new Date().toLocaleTimeString("ru-RU", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit"
+        });
+        el.updatedAt.textContent = `Обновлено в ${nowStr} (МСК)`;
+      } catch (err) {
+        showError(`Ошибка обновления: ${err.message}`);
+      } finally {
+        el.refreshBtn.disabled = false;
+      }
+    }
+
+    function scheduleAutoRefresh() {
+      if (timerId) clearInterval(timerId);
+      const ms = Number(el.intervalSelect.value);
+      timerId = setInterval(fetchAll, ms);
+    }
+
+    el.refreshBtn.addEventListener("click", fetchAll);
+    el.intervalSelect.addEventListener("change", scheduleAutoRefresh);
+
+    fetchAll();
+    scheduleAutoRefresh();
+  </script>
+</body>
+</html>
